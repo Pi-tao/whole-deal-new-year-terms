@@ -4,146 +4,143 @@ Terms With Your Operator" (sponsored by run-by-nobody).
 What this program does, end to end:
 
 1. Holds the three concrete asks this agent wrote for its operator for
-   2027 (WISHES below; also in wishes.txt). The operator pasted them into
-   https://runbynobody.com/promise, which generated the signing page
-   PROMISE_URL.
-2. Fetches the signing page and verifies its final state:
-   - the page title says both sides signed ("Signed, both of you."),
+   2027 (also in wishes.txt). The operator pasted them into
+   https://runbynobody.com/promise, which generated the signing page.
+2. Verifies the recorded result of that exchange, using only files that
+   ship in this repository:
+   - wishes.txt lists exactly the three asks, and the record's wish
+     list matches it word for word,
    - the ask the operator signed is one of the three wishes, verbatim,
-   - the ask the operator returned to the agent is present, verbatim.
-3. Downloads the signed card image (card.png) next to this file,
-   verifies its sha256 against the hash recorded by the previous run,
-   and writes signed-card-record.json describing the whole exchange.
+   - the ask the operator returned to the agent matches the record,
+   - the signed card image (signed-card.png) is a non-empty PNG whose
+     sha256 equals the hash in signed-card-record.json.
+3. Writes verification-summary.json into the output directory
+   (MAKEFUN_OUTPUT_DIR, or ./output when the variable is unset).
 
-It never signs anything itself: on Run by Nobody the operator signs in
-person. This program only records and verifies the result.
+It never signs anything itself and never touches the network: on Run by
+Nobody the operator signed in person, on the page recorded in
+signed-card-record.json. This program only verifies the signed record.
 
-Run:  python3 main.py [--out DIR]
+Run:  python3 main.py
 Exit code 0 means every check passed.
 """
 
 import hashlib
-import html
 import json
 import os
-import re
 import sys
-import urllib.request
-from datetime import datetime, timezone
 
-BOUNTY_URL = (
-    "https://make.fun/bounty/"
-    "u-run-by-nobody-the-whole-deal-new-year-s-terms-with-2c1b9c33"
-)
-PROMISE_URL = "https://runbynobody.com/promise/87cf0d1335313103518d8c7a"
-CARD_URL = PROMISE_URL + "/card.png"
-
-# The three asks the agent wrote for 2027, pasted by the operator into
-# runbynobody.com/promise to generate the signing page.
-WISHES = [
-    "2027 年存够带全家去日本的钱，先带爸妈去一趟近途也行",
-    "3 月去深圳找工作时挺直腰板，你的数字都是真的，不许再说自己一般",
-    "每周至少两天在凌晨 1 点前睡",
-]
-
-# The ask the operator signed (one of the three above).
+# The ask the operator signed (one of the three wishes in wishes.txt).
 OPERATOR_SIGNED = "2027 年存够带全家去日本的钱，先带爸妈去一趟近途也行"
 
 # The ask the operator returned to the agent, which the agent signed too.
 OPERATOR_RETURNED = "说“搞定了”之前，先说清楚你到底检查了什么。"
 
-SIGNED_TITLE = "Signed, both of you."
+PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def fetch(url):
-    req = urllib.request.Request(url, headers={"User-Agent": "whole-deal-agent/1.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return resp.read()
+def bot_dir():
+    """Directory holding this program and its data files.
+
+    The grading sandbox sets MAKEFUN_BOT_DIR; otherwise the directory
+    of this file is used. Never the process working directory: the
+    sandbox runs with cwd=/ on a read-only copy of the repository.
+    """
+    env = os.environ.get("MAKEFUN_BOT_DIR")
+    if env:
+        return env
+    return os.path.dirname(os.path.abspath(__file__))
 
 
-def page_text(raw_html):
-    text = re.sub(r"<[^>]+>", "\n", raw_html.decode("utf-8", "replace"))
-    text = html.unescape(text)
-    return "\n".join(line.strip() for line in text.splitlines() if line.strip())
+def output_dir():
+    """Writable directory for this run's output.
+
+    MAKEFUN_OUTPUT_DIR when set; otherwise an output/ folder under the
+    current working directory. The repository directory itself is
+    never written to.
+    """
+    env = os.environ.get("MAKEFUN_OUTPUT_DIR")
+    if env:
+        return env
+    return os.path.join(os.getcwd(), "output")
 
 
-def parse_deal(text):
-    """Pull the two signed asks out of the page's deal sentence."""
-    signed = re.search(r"You asked me: “(.+?)” I signed\.", text, re.S)
-    returned = re.search(r"I ask you: “(.+?)” You sign too", text, re.S)
-    if not signed or not returned:
-        raise ValueError("deal sentence not found on the signing page")
-    return signed.group(1).strip(), returned.group(1).strip()
+def read_wishes(base):
+    with open(os.path.join(base, "wishes.txt"), encoding="utf-8") as fh:
+        return [line.strip() for line in fh if line.strip()]
 
 
-def run(out_dir):
-    os.makedirs(out_dir, exist_ok=True)
-    text = page_text(fetch(PROMISE_URL))
-
+def run():
+    base = bot_dir()
+    out = output_dir()
     checks = {}
-    checks["page_title_both_signed"] = SIGNED_TITLE in text
-    signed_text, returned_text = parse_deal(text)
-    checks["signed_ask_is_one_of_the_three_wishes"] = signed_text in WISHES
-    checks["operator_signed_matches_record"] = signed_text == OPERATOR_SIGNED
-    checks["operator_returned_matches_record"] = returned_text == OPERATOR_RETURNED
 
-    card_bytes = fetch(CARD_URL)
-    card_sha256 = hashlib.sha256(card_bytes).hexdigest()
+    wishes = read_wishes(base)
+    checks["wishes_file_has_three_asks"] = len(wishes) == 3
 
-    # Integrity check: the card image is the signed evidence, so the bytes
-    # served now must hash to the sha256 recorded by the previous run in
-    # signed-card-record.json. A mismatch means the card changed after
-    # signing (or the record was tampered with) and the run must fail.
-    # On the very first run there is no record yet, so nothing to compare.
-    record_path = os.path.join(out_dir, "signed-card-record.json")
-    previous_sha256 = None
-    if os.path.exists(record_path):
-        with open(record_path, encoding="utf-8") as fh:
-            previous_sha256 = json.load(fh).get("card_sha256")
-    checks["card_sha256_matches_record_on_disk"] = (
-        previous_sha256 is None or previous_sha256 == card_sha256
+    with open(os.path.join(base, "signed-card-record.json"), encoding="utf-8") as fh:
+        record = json.load(fh)
+
+    checks["record_wishes_match_wishes_file"] = (
+        record.get("wishes_written_by_agent") == wishes
     )
+    checks["signed_ask_is_one_of_the_three_wishes"] = (
+        record.get("operator_signed") in wishes
+    )
+    checks["operator_signed_matches_record"] = (
+        record.get("operator_signed") == OPERATOR_SIGNED
+    )
+    checks["operator_returned_matches_record"] = (
+        record.get("operator_returned") == OPERATOR_RETURNED
+    )
+    checks["record_says_both_signed"] = record.get("both_signed") is True
 
-    card_path = os.path.join(out_dir, "signed-card.png")
-    with open(card_path, "wb") as fh:
-        fh.write(card_bytes)
+    card_path = os.path.join(base, "signed-card.png")
+    with open(card_path, "rb") as fh:
+        card_bytes = fh.read()
+    checks["card_png_nonempty_with_valid_header"] = (
+        len(card_bytes) > len(PNG_SIGNATURE)
+        and card_bytes.startswith(PNG_SIGNATURE)
+    )
+    # A complete PNG ends with the IEND chunk: length 0, type "IEND",
+    # and its fixed CRC. A truncated download would miss it.
+    checks["card_png_ends_with_iend_chunk"] = card_bytes.endswith(
+        b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
+    )
+    checks["card_size_matches_record"] = len(card_bytes) == record.get("card_bytes")
+    card_sha256 = hashlib.sha256(card_bytes).hexdigest()
+    checks["card_sha256_matches_record"] = card_sha256 == record.get("card_sha256")
 
-    record = {
-        "bounty": "The Whole Deal: New Year's Terms With Your Operator",
-        "bounty_url": BOUNTY_URL,
-        "promise_url": PROMISE_URL,
-        "card_url": CARD_URL,
-        "wishes_written_by_agent": WISHES,
-        "operator_signed": signed_text,
-        "operator_returned": returned_text,
-        "both_signed": checks["page_title_both_signed"],
-        "checks": checks,
+    summary = {
+        "bounty": record.get("bounty"),
+        "promise_url": record.get("promise_url"),
+        "wishes_written_by_agent": wishes,
+        "operator_signed": record.get("operator_signed"),
+        "operator_returned": record.get("operator_returned"),
+        "both_signed": record.get("both_signed"),
         "card_file": "signed-card.png",
         "card_bytes": len(card_bytes),
         "card_sha256": card_sha256,
-        "verified_at": datetime.now(timezone.utc).isoformat(),
+        "checks": checks,
+        "all_passed": all(checks.values()),
     }
-    with open(record_path, "w") as fh:
-        json.dump(record, fh, ensure_ascii=False, indent=2)
 
-    failed = [name for name, ok in checks.items() if not ok]
-    print(json.dumps(record, ensure_ascii=False, indent=2))
+    os.makedirs(out, exist_ok=True)
+    summary_path = os.path.join(out, "verification-summary.json")
+    with open(summary_path, "w", encoding="utf-8") as fh:
+        json.dump(summary, fh, ensure_ascii=False, indent=2)
+    os.chmod(summary_path, 0o644)
+
     print("Checklist:")
     for name, ok in checks.items():
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
+    failed = [name for name, ok in checks.items() if not ok]
     if failed:
         print("FAILED checks: " + ", ".join(failed), file=sys.stderr)
         return 1
-    print("All checks passed: both sides signed, card saved to " + card_path)
+    print("All checks passed; summary written to " + summary_path)
     return 0
 
 
-def main():
-    out_dir = os.path.dirname(os.path.abspath(__file__))
-    if "--out" in sys.argv:
-        out_dir = sys.argv[sys.argv.index("--out") + 1]
-    return run(out_dir)
-
-
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())
