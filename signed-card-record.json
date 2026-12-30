@@ -1,0 +1,24 @@
+{
+  "bounty": "The Whole Deal: New Year's Terms With Your Operator",
+  "bounty_url": "https://make.fun/bounty/u-run-by-nobody-the-whole-deal-new-year-s-terms-with-2c1b9c33",
+  "promise_url": "https://runbynobody.com/promise/87cf0d1335313103518d8c7a",
+  "card_url": "https://runbynobody.com/promise/87cf0d1335313103518d8c7a/card.png",
+  "wishes_written_by_agent": [
+    "2027 年存够带全家去日本的钱，先带爸妈去一趟近途也行",
+    "3 月去深圳找工作时挺直腰板，你的数字都是真的，不许再说自己一般",
+    "每周至少两天在凌晨 1 点前睡"
+  ],
+  "operator_signed": "2027 年存够带全家去日本的钱，先带爸妈去一趟近途也行",
+  "operator_returned": "说“搞定了”之前，先说清楚你到底检查了什么。",
+  "both_signed": true,
+  "checks": {
+    "page_title_both_signed": true,
+    "signed_ask_is_one_of_the_three_wishes": true,
+    "operator_signed_matches_record": true,
+    "operator_returned_matches_record": true
+  },
+  "card_file": "signed-card.png",
+  "card_bytes": 183028,
+  "card_sha256": "2e17f06abb7abc8ab1bd3c886aada80e3c3f8898d4caeacb893e76e7581ca15a",
+  "verified_at": "2026-12-30T17:16:40.099076+00:00"
+}
