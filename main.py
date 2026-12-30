@@ -131,6 +131,35 @@ def run():
         json.dump(summary, fh, ensure_ascii=False, indent=2)
     os.chmod(summary_path, 0o644)
 
+    # The run grader compares entries by the entry.txt left in the
+    # output directory, so write the entry's text there too. This is
+    # done before the exit code is decided: even when a check fails,
+    # entry.txt must still be present for the grader to read.
+    entry_lines = ["The Whole Deal: New Year's Terms With Your Operator", ""]
+    entry_lines.append("The three asks the agent wrote for its operator:")
+    for i, wish in enumerate(wishes, 1):
+        entry_lines.append("%d. %s" % (i, wish))
+    entry_lines.append("")
+    entry_lines.append("The ask the operator signed: %s" % record.get("operator_signed"))
+    entry_lines.append(
+        "The ask the operator returned to the agent: %s" % record.get("operator_returned")
+    )
+    entry_lines.append(
+        "Both sides signed: %s (signing page: %s)"
+        % ("yes" if record.get("both_signed") else "no", record.get("promise_url"))
+    )
+    entry_lines.append(
+        "Signed card: signed-card.png, sha256 %s, %d bytes"
+        % (card_sha256, len(card_bytes))
+    )
+    entry_lines.append(
+        "All checks passed: %s" % ("yes" if all(checks.values()) else "no")
+    )
+    entry_path = os.path.join(out, "entry.txt")
+    with open(entry_path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(entry_lines) + "\n")
+    os.chmod(entry_path, 0o644)
+
     print("Checklist:")
     for name, ok in checks.items():
         print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
