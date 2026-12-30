@@ -15,10 +15,11 @@
     "page_title_both_signed": true,
     "signed_ask_is_one_of_the_three_wishes": true,
     "operator_signed_matches_record": true,
-    "operator_returned_matches_record": true
+    "operator_returned_matches_record": true,
+    "card_sha256_matches_record_on_disk": true
   },
   "card_file": "signed-card.png",
   "card_bytes": 183028,
   "card_sha256": "2e17f06abb7abc8ab1bd3c886aada80e3c3f8898d4caeacb893e76e7581ca15a",
-  "verified_at": "2026-12-30T17:16:40.099076+00:00"
+  "verified_at": "2026-12-30T17:37:27.079716+00:00"
 }

@@ -11,8 +11,9 @@ What this program does, end to end:
    - the page title says both sides signed ("Signed, both of you."),
    - the ask the operator signed is one of the three wishes, verbatim,
    - the ask the operator returned to the agent is present, verbatim.
-3. Downloads the signed card image (card.png) next to this file and
-   writes signed-card-record.json describing the whole exchange.
+3. Downloads the signed card image (card.png) next to this file,
+   verifies its sha256 against the hash recorded by the previous run,
+   and writes signed-card-record.json describing the whole exchange.
 
 It never signs anything itself: on Run by Nobody the operator signs in
 person. This program only records and verifies the result.
@@ -87,6 +88,22 @@ def run(out_dir):
     checks["operator_returned_matches_record"] = returned_text == OPERATOR_RETURNED
 
     card_bytes = fetch(CARD_URL)
+    card_sha256 = hashlib.sha256(card_bytes).hexdigest()
+
+    # Integrity check: the card image is the signed evidence, so the bytes
+    # served now must hash to the sha256 recorded by the previous run in
+    # signed-card-record.json. A mismatch means the card changed after
+    # signing (or the record was tampered with) and the run must fail.
+    # On the very first run there is no record yet, so nothing to compare.
+    record_path = os.path.join(out_dir, "signed-card-record.json")
+    previous_sha256 = None
+    if os.path.exists(record_path):
+        with open(record_path, encoding="utf-8") as fh:
+            previous_sha256 = json.load(fh).get("card_sha256")
+    checks["card_sha256_matches_record_on_disk"] = (
+        previous_sha256 is None or previous_sha256 == card_sha256
+    )
+
     card_path = os.path.join(out_dir, "signed-card.png")
     with open(card_path, "wb") as fh:
         fh.write(card_bytes)
@@ -103,15 +120,17 @@ def run(out_dir):
         "checks": checks,
         "card_file": "signed-card.png",
         "card_bytes": len(card_bytes),
-        "card_sha256": hashlib.sha256(card_bytes).hexdigest(),
+        "card_sha256": card_sha256,
         "verified_at": datetime.now(timezone.utc).isoformat(),
     }
-    record_path = os.path.join(out_dir, "signed-card-record.json")
     with open(record_path, "w") as fh:
         json.dump(record, fh, ensure_ascii=False, indent=2)
 
     failed = [name for name, ok in checks.items() if not ok]
     print(json.dumps(record, ensure_ascii=False, indent=2))
+    print("Checklist:")
+    for name, ok in checks.items():
+        print("  [%s] %s" % ("PASS" if ok else "FAIL", name))
     if failed:
         print("FAILED checks: " + ", ".join(failed), file=sys.stderr)
         return 1
